@@ -65,8 +65,8 @@ import { evictAttachmentCache, fetchAttachmentBlob } from './image-cache.js'
 import { shouldShowBatchBar } from './gallery-batch-bar.js'
 import { mergeGalleryItems } from './gallery-merge.js'
 import { continueEditOutcome } from './continue-edit.js'
-import { copyImageBlob, createZipBlob, downloadBlobUrl, type ZipFileInput } from './browser-image-utils.js'
-import { conversationRegenerateRequest, gifOutputRequest } from './conversation-regenerate.js'
+import { blobToDataUrl, copyImageBlob, createZipBlob, downloadBlobUrl, type ZipFileInput } from './browser-image-utils.js'
+import { canRegenerateProvider, conversationRegenerateRequest, gifOutputRequest } from './conversation-regenerate.js'
 import { readGifInfo } from '../gif-info.js'
 import { imageVersionKey, originalFromMeta } from './image-result-node.js'
 import { STUDIO_ROUTE, type StudioWorkspaceInfo, type StudioGenerateResponse } from '../shared.js'
@@ -258,6 +258,8 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
 
   const [preview, setPreview] = useState<GalleryMedia | null>(null)
   const previewItem = preview && !isVideo(preview) ? preview : null
+  const previewIsGif = previewItem?.original?.mediaType === 'image/gif' || previewItem?.attachment.mediaType === 'image/gif'
+  const canRegenerate = previewItem !== null && canRegenerateProvider(previewItem.provider, previewIsGif)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const previewUrlRef = useRef<string | null>(null)
   /** Identifies the current preview attempt; late fallback fetches are ignored. */
@@ -767,7 +769,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   }
 
   const handleOpenRegenerate = () => {
-    if (!previewItem || isRegenerating) return
+    if (!canRegenerate || isRegenerating) return
     setRegeneratePrompt(previewItem.prompt)
     setShowRegenerateModal(true)
   }
@@ -784,7 +786,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   }
 
   const handleConfirmRegenerate = async () => {
-    if (!previewItem || isRegenerating || regeneratePrompt.trim().length === 0) return
+    if (!canRegenerate || isRegenerating || regeneratePrompt.trim().length === 0) return
     setShowRegenerateModal(false)
     setIsRegenerating(true)
 
@@ -803,7 +805,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
         request.workspaceRoot = activeWorkspace.path
       }
       // An animated item asks for an animation again, with the frame facts of the file it has.
-      if (previewItem.original?.mediaType === 'image/gif' || previewItem.attachment.mediaType === 'image/gif') {
+      if (previewIsGif) {
         request.output = gifOutputRequest(readGifInfo(new Uint8Array(await (await fetchGalleryItemBlob(previewItem)).arrayBuffer())))
       }
 
@@ -1952,7 +1954,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
       )}
 
       {/* 6. Regenerate Prompt Modal */}
-      {showRegenerateModal && previewItem && (
+      {showRegenerateModal && canRegenerate && (
         <div
           className="dsh-ig-modal-backdrop"
           onClick={handleCancelRegeneratePrompt}
@@ -2219,16 +2221,18 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
                 </button>
               )}
 
-              <button
-                type="button"
-                className="dsh-ig-lightbox-btn dsh-ig-lightbox-btn-regenerate"
-                title={t('regenerate')}
-                disabled={isRegenerating}
-                onClick={handleOpenRegenerate}
-              >
-                <Sparkles size={14} />
-                <span>{t('regenerate')}</span>
-              </button>
+              {canRegenerate && (
+                <button
+                  type="button"
+                  className="dsh-ig-lightbox-btn dsh-ig-lightbox-btn-regenerate"
+                  title={t('regenerate')}
+                  disabled={isRegenerating}
+                  onClick={handleOpenRegenerate}
+                >
+                  <Sparkles size={14} />
+                  <span>{t('regenerate')}</span>
+                </button>
+              )}
 
               {isRegenerating && (
                 <div className="dsh-ig-lightbox-generating-indicator">
