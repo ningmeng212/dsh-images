@@ -281,7 +281,7 @@ interface StudioCanvasProps {
   lang: UiLanguage
   editTarget?: CanvasEraseTarget | undefined
   onSendToVideo?: ((attachment: ImageAttachmentRef) => void) | undefined
-  onSendToStudioEdit?: ((file: File) => void) | undefined
+  onSendToStudioEdit?: ((file: File, prompt?: string) => void) | undefined
   onToast?: ((message: string) => void) | undefined
 }
 
@@ -958,7 +958,8 @@ const StudioCanvasInner: FC<StudioCanvasProps> = memo(({ lang, editTarget, onSen
       void resolveNodeBlob(node).then(blob => {
         const mime = blob.type || node.data.attachment?.mediaType || 'image/png'
         const name = node.data.name || 'canvas-image.png'
-        onSendToStudioEdit(new File([blob], name, { type: mime }))
+        const prompt = node.data.prompt
+        onSendToStudioEdit(new File([blob], name, { type: mime }), prompt === undefined ? undefined : prompt)
       }).catch(() => setLandingError(true))
     },
     onCopyImage: nodeId => {
