@@ -3,6 +3,7 @@
 > 交付日期：2026-12-26
 > 基线：`shanliuling/dsh-image-gen` **v0.14.3**（git 3d734c3）
 > 长期分支：`dev/v0.14.3-longterm`（含三层功能合并）
+> 长期分支版本：`0.14.3-longterm1`（`ae6a650`；构建产物 tarball 已打：`dsh-image-gen-0.14.3-longterm1.tgz`）
 > 详细设计见 [TECH-DESIGN-2026-12.md](./TECH-DESIGN-2026-12.md)
 
 ## 一、交付内容（三层，三个独立 PR 已合入长期分支）
@@ -64,7 +65,14 @@
   tests/index.spec.ts / reference-image.spec.ts / gallery-media.spec.ts（回归扩展）
 ```
 
-## 六、仓库发布状态（2026-12-27）
+## 六、构建与发布（2026-12-27，关键）
+
+- **原因**：仓库的 `lib/` 构建产物未提交（`.gitignore` 忽略 `lib/`，`package.json` 的 `files` 只列 `lib/index.js`/`lib/client.js`）。从 GitHub 源码/旧 tarball 安装得到的是未带三层新代码的旧构建或原版 0.15.0，因此用户感觉"和原版一样"。
+- **已做**：在长期分支 `dev/v0.14.3-longterm` 提升版本号 `0.14.3 → 0.14.3-longterm1`（commit `ae6a650`，已推）；在构建环境重新 `pnpm build`（产物含 `REVERSE_PROMPT_ROUTE`、`continueEditOutcome`、`parentId`），并打出 `dsh-image-gen-0.14.3-longterm1.tgz`（229 文件，含 `lib/index.js`/`lib/client.js` 全量三层代码）。
+- **交付**：tarball 已放到 `/sdcard/Download/DSH-GO/dsh-image-gen-0.14.3-longterm1.tgz`，可用 `pnpm dsh plugin --profile web add <tarball 路径>` 或本地目录安装（需 DSH 支持本地 tarball/目录安装）。
+- **发布到 npm**：需 npm 账号/token（本次未提供）。若要用户 `dsh-image-gen@latest` 安装到新版，需发布新版到 npm 并重建/推 tag。
+
+## 七、仓库发布状态（2026-12-27）
 
 成果已推送至用户 GitHub 仓库 **ningmeng212/dsh-images**，四个分支全部在位：
 
@@ -78,7 +86,7 @@
 - 远程 Actions 已启用（`enabled: true`，`allowed_actions: all`）；`.github/workflows/ci.yml`（继承自基线的 CI：`pnpm install/typecheck/test/build/pack:check`）随代码一起在位。
 - 说明：推送后 GitHub 的 workflow 注册列表（`/actions/workflows`）查询暂返回空，属平台侧索引延迟的常见现象，首次 push 触发后通常在数分钟内出现运行记录；不影响分支内容与 CI 配置的正确性。
 
-## 七、上游同步记录
+## 八、上游同步记录
 
 **2026-12-27：上游 main 升至 0.15.0（tag 未打，6 个新提交）**
 
@@ -91,7 +99,7 @@ cherry-pick 后回归：**130 文件 / 1840 通过 / 4 跳过**，类型检查�
 
 后续动作：上游 v0.15.0 正式发 tag 后，若含安全/协议修复继续按上文流程手工 cherry-pick；canvas 新功能在评估其稳定性后再决定是否按需参考。
 
-## 八、已知边界与后续可选
+## 九、已知边界与后续可选
 
 - reverse-prompt 当前为「协议就绪、模型通道待接入」：`reversePromptDescriber` 返回 undefined（路由 503 fail-closed）。接入真实 LLM 通道（如选中 chat 渠道）即激活，属预期分阶段。
 - 成本面板（kadaliao 思路）未实现，见设计文档 3.3。
