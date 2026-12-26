@@ -54,6 +54,7 @@ import {
   type GalleryItem,
 } from './gallery-store.js'
 import { StudioView } from './studio-view.js'
+import type { StudioProviderOutputParams } from './studio-session.js'
 import { deselectStudioCanvases } from './canvas/studio-canvas.js'
 import { galleryLanding } from './tl/gallery-image-transfer.js'
 import { pushTlLandings } from './tl/tl-canvas-bridge.js'
@@ -63,6 +64,7 @@ import { buildCharacterReferencePrompt, CHARACTER_REFERENCE_SOURCE_VERSION, type
 import { evictAttachmentCache, fetchAttachmentBlob } from './image-cache.js'
 import { shouldShowBatchBar } from './gallery-batch-bar.js'
 import { mergeGalleryItems } from './gallery-merge.js'
+import { continueEditOutcome } from './continue-edit.js'
 import { copyImageBlob, createZipBlob, downloadBlobUrl, type ZipFileInput } from './browser-image-utils.js'
 import { conversationRegenerateRequest, gifOutputRequest } from './conversation-regenerate.js'
 import { readGifInfo } from '../gif-info.js'
@@ -148,6 +150,8 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
   const [studioDraft, setStudioDraft] = useState<string | undefined>(undefined)
   const [studioReference, setStudioReference] = useState<File | undefined>(undefined)
   const [studioReferences, setStudioReferences] = useState<File[] | undefined>(undefined)
+  /** Continue-edit backfilled output params, applied once on studio arrival. */
+  const [studioInitialParams, setStudioInitialParams] = useState<Partial<StudioProviderOutputParams> | undefined>(undefined)
   const [characterRecipe, setCharacterRecipe] = useState<CharacterRecipeSelection>({})
   const [items, setItems] = useState<GalleryItem[]>([])
   const [openGroup, setOpenGroup] = useState<{ id: string; film: boolean }>()
@@ -269,6 +273,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
     requestDelete: item => cardActionsRef.current?.requestDelete(item),
     preview: (item, blob) => cardActionsRef.current?.preview(item, blob),
     toast: message => cardActionsRef.current?.toast(message),
+    continueEdit: item => cardActionsRef.current?.continueEdit(item),
   }), [])
   const [toast, setToast] = useState<string | null>(null)
 
@@ -410,6 +415,33 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
     setStudioReference(file)
     setStudioReferences(undefined)
     setActiveTab('studio')
+  }, [])
+
+  const continueEditFromGallery = useCallback(async (item: GalleryItem) => {
+    try {
+      const blob = await fetchGalleryItemBlob(item)
+      if (blob.size === 0) throw new Error('blob-empty')
+      const outcome = continueEditOutcome({ item, blob })
+      if (!outcome.ok) {
+        showToast(t('continueEditNotSupported'))
+        return
+      }
+      const defaults = outcome.defaults
+      setStudioDraft(outcome.prompt)
+      setStudioReference(outcome.file)
+      setStudioReferences(undefined)
+      setStudioInitialParams(defaults === undefined ? undefined : {
+        ...(defaults.ratio !== undefined ? { ratio: defaults.ratio } : {}),
+        ...(defaults.quality !== undefined ? { quality: defaults.quality } : {}),
+        ...(defaults.resolution !== undefined ? { resolution: defaults.resolution } : {}),
+        ...(defaults.generationQuality !== undefined ? { generationQuality: defaults.generationQuality } : {}),
+      })
+      setActiveTab('studio')
+      showToast(t('continueEditReady'))
+    } catch (error) {
+      console.warn('[dsh-image-gen] continue edit failed', error)
+      showToast(t('continueEditFailed'))
+    }
   }, [])
 
   const loadCharacterRecipeFiles = useCallback(async (selection: CharacterRecipeSelection): Promise<File[]> => {
@@ -1337,6 +1369,7 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
       requestDelete: item => requestDelete([item]),
       preview: (item, blob) => openPreviewItem(item, blob),
       toast: showToast,
+      continueEdit: item => { void continueEditFromGallery(item) },
     }
   })
 
@@ -1630,19 +1663,22 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
             initialPrompt={studioDraft}
             initialReference={studioReference}
             initialReferences={studioReferences}
+            initialParams={studioInitialParams}
             initialCanvasSurface="infinite"
             showInfiniteCanvasHint={!inSidebar}
             onInitialPromptApplied={clearStudioDraft}
             onInitialReferenceApplied={clearStudioReference}
             onInitialReferencesApplied={() => setStudioReferences(undefined)}
+            onInitialParamsApplied={() => setStudioInitialParams(undefined)}
             onOpenInspiration={() => setActiveTab('inspiration')}
             onOpenSettings={onOpenSettings}
             onSendToVideo={attachment => {
               setVideoImage(attachment)
               setActiveTab('video-studio')
             }}
-            onSendToStudioEdit={file => {
+            onSendToStudioEdit={(file, prompt) => {
               setStudioReference(file)
+              if (prompt !== undefined && prompt.trim().length > 0) setStudioDraft(prompt)
               setActiveTab('studio')
             }}
           />
@@ -1656,11 +1692,13 @@ export const GalleryViewTab: FC<GalleryViewTabProps> = (props) => {
             initialPrompt={studioDraft}
             initialReference={studioReference}
             initialReferences={studioReferences}
+            initialParams={studioInitialParams}
             initialCanvasSurface="preview"
             showInfiniteCanvasHint={false}
             onInitialPromptApplied={clearStudioDraft}
             onInitialReferenceApplied={clearStudioReference}
             onInitialReferencesApplied={() => setStudioReferences(undefined)}
+            onInitialParamsApplied={() => setStudioInitialParams(undefined)}
             onOpenInspiration={() => setActiveTab('inspiration')}
             onOpenSettings={onOpenSettings}
           />

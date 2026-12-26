@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
-import { Check, ChevronRight, Film, Copy, Download, FileText, Heart, Play, Trash2 } from 'lucide-react'
+import { Check, ChevronRight, Film, Copy, Download, FileText, Heart, Play, Trash2, Wand2 } from 'lucide-react'
 import { VideoThumbnail } from './video-view.js'
 import { isVideo, type GalleryItem, type GalleryVideo, type GalleryMedia } from './gallery-store.js'
 import {
@@ -28,6 +28,8 @@ export interface GalleryCardActions {
   requestDelete: (item: GalleryMedia) => void
   preview: (item: GalleryItem, blob?: Blob) => void
   toast: (message: string) => void
+  /** Open this item in the studio as the reference of a continue-edit. */
+  continueEdit: (item: GalleryItem) => void
 }
 
 export interface GalleryCardProps<T = GalleryItem> {
@@ -244,6 +246,17 @@ export const GalleryCard = memo(function GalleryCard({
             }}
           >
             <Download size={13} />
+          </button>
+          <button
+            type="button"
+            className="dsh-ig-tool-btn"
+            title={t('continueEdit')}
+            onClick={(e) => {
+              e.stopPropagation()
+              actions.continueEdit(item)
+            }}
+          >
+            <Wand2 size={13} />
           </button>
           <button
             type="button"

@@ -35,7 +35,7 @@ import { GIF_FRAME_COUNT_MIN, GIF_FRAME_COUNT_MAX, GIF_FRAME_DURATION_MS_MIN, GI
 import { deleteGalleryItem, getGalleryItems, subscribeGallery, toggleFavoriteGalleryItem, type GalleryItem, saveFavoritePrompt, getFavoritePrompts, deleteFavoritePrompt, subscribeFavorites, addFavoriteFolder, getFavoriteFolders, deleteFavoriteFolder, moveFavoritePrompt, updateFavoritePrompt, type FavoritePrompt, type FavoriteFolder } from './gallery-store.js'
 import { extensionFor, fetchGalleryItemBlob, persistGalleryRecord } from './gallery-media.js'
 import { imageVersionKey } from './image-result-node.js'
-import { autoSaveStudioResult, canvasToolbarCenteredGridFitWidth, confirmedProviderSelection, keepSelection, keepStudioComparison, readStudioProviderParams, recreateStudioReferencePreview, rememberStudioProviderParams, resolveStudioProviderPicker, restoreStudioProviderParams, revokeStudioReferencePreviews, saveStudioGalleryEntry, studioDeleteNeedsTombstone, studioDeleteStillOwns, studioFormActionAfterConfigLoad, studioFormReference, studioProviderOutputParamsEqual, studioSession, studioUnmountView, writeStudioProviderParams, type StudioFormState, type StudioProviderOutputParams, type StudioProviderOutputParamsMap, type StudioViewState } from './studio-session.js'
+import { autoSaveStudioResult, canvasToolbarCenteredGridFitWidth, confirmedProviderSelection, keepSelection, keepStudioComparison, readStudioProviderParams, recreateStudioReferencePreview, rememberStudioProviderParams, resolveStudioProviderPicker, restoreStudioProviderParams, revokeStudioReferencePreviews, saveStudioGalleryEntry, studioDeleteNeedsTombstone, studioDeleteStillOwns, studioFormActionAfterConfigLoad, studioFormReference, studioProviderDefaultParams, studioProviderOutputParamsEqual, studioSession, studioUnmountView, writeStudioProviderParams, type StudioFormState, type StudioProviderOutputParams, type StudioProviderOutputParamsMap, type StudioViewState } from './studio-session.js'
 import { copyImageBlob, downloadBlobUrl, formatRelativeTime } from './browser-image-utils.js'
 import { pickLocaleText, uiLanguage, type UiLanguage } from './locale-language.js'
 import { studioT } from './studio-i18n.js'
@@ -118,6 +118,13 @@ export const StudioView: FC<{
   initialReference?: File | undefined
   /** Ordered reference images applied once on arrival (e.g. a character recipe). */
   initialReferences?: File[] | undefined
+  /**
+   * Output parameters (ratio/quality/resolution/generationQuality) applied
+   * once on arrival, used by continue-edit to backfill the item's remembered
+   * settings. Provider validation still applies (invalid values fall back to
+   * provider defaults), so this never overrides capability constraints.
+   */
+  initialParams?: Partial<StudioProviderOutputParams> | undefined
   /** Unique session key isolating dual-mounted surfaces (main tab vs sidebar). */
   sessionKey?: string | undefined
   /**
@@ -134,11 +141,13 @@ export const StudioView: FC<{
   onInitialPromptApplied?(): void
   onInitialReferenceApplied?(): void
   onInitialReferencesApplied?(): void
+  /** Fired once after initialParams has been merged into the form. */
+  onInitialParamsApplied?(): void
   onOpenInspiration?(): void
   onOpenSettings?: (() => void) | undefined
   onSendToVideo?: ((attachment: ImageAttachmentRef) => void) | undefined
-  onSendToStudioEdit?: ((file: File) => void) | undefined
-}> = ({ locale, credentialEvents, workspace, sessionKey, initialPrompt, initialReference, initialReferences, initialCanvasSurface, showInfiniteCanvasHint, onInitialPromptApplied, onInitialReferenceApplied, onInitialReferencesApplied, onOpenInspiration, onOpenSettings, onSendToVideo, onSendToStudioEdit }) => {
+  onSendToStudioEdit?: ((file: File, prompt?: string) => void) | undefined
+}> = ({ locale, credentialEvents, workspace, sessionKey, initialPrompt, initialReference, initialReferences, initialParams, initialCanvasSurface, showInfiniteCanvasHint, onInitialPromptApplied, onInitialReferenceApplied, onInitialReferencesApplied, onInitialParamsApplied, onOpenInspiration, onOpenSettings, onSendToVideo, onSendToStudioEdit }) => {
   const [lang, setLang] = useState<UiLanguage>(() => uiLanguage(locale?.getSnapshot?.().active))
   const [config, setConfig] = useState<StudioConfigResponse | null>(null)
   const [configLoading, setConfigLoading] = useState(true)
@@ -203,6 +212,11 @@ export const StudioView: FC<{
   // Preview URLs are owned by this mount. File bytes come back from the session
   // with a new object URL; attachment previews stay empty until their blob is read.
   const ownedPreviewUrlsRef = useRef(new Set<string>())
+  // Continue-edit backfill consumed once on the first applyProvider call.
+  const initialParamsRef = useRef<Partial<StudioProviderOutputParams> | undefined>(
+    initialParams === undefined || Object.keys(initialParams).length === 0 ? undefined : initialParams,
+  )
+  const initialParamsAppliedRef = useRef(false)
   const ownPreview = (url: string): string => {
     if (url.startsWith('blob:')) ownedPreviewUrlsRef.current.add(url)
     return url
@@ -780,6 +794,25 @@ export const StudioView: FC<{
   }, [comparisonEnabled, comparisonProfiles.length, config])
 
   const applyProvider = (profile: StudioProviderProfile, remembered?: StudioProviderOutputParams) => {
+    // Continue-edit backfill: first apply on arrival merges the item's stored
+    // settings under the provider's defaults; later applies (provider switches)
+    // do not re-apply because the ref is consumed once.
+    const initial = initialParamsRef.current
+    if (initial !== undefined) {
+      initialParamsRef.current = undefined
+      remembered = {
+        ...(remembered ?? studioProviderDefaultParams(profile)),
+        ...(initial.ratio !== undefined ? { ratio: initial.ratio } : {}),
+        ...(initial.quality !== undefined ? { quality: initial.quality } : {}),
+        ...(initial.resolution !== undefined ? { resolution: initial.resolution } : {}),
+        ...(initial.generationQuality !== undefined ? { generationQuality: initial.generationQuality } : {}),
+        ...(initial.watermark !== undefined ? { watermark: initial.watermark } : {}),
+      }
+      if (!initialParamsAppliedRef.current) {
+        initialParamsAppliedRef.current = true
+        onInitialParamsApplied?.()
+      }
+    }
     const output = restoreStudioProviderParams(profile, remembered)
     setProvider(profile.provider)
     setChannel(profile.channel)
