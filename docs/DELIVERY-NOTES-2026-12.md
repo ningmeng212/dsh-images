@@ -70,6 +70,7 @@
 - **原因**：仓库的 `lib/` 构建产物未提交（`.gitignore` 忽略 `lib/`，`package.json` 的 `files` 只列 `lib/index.js`/`lib/client.js`）。从 GitHub 源码/旧 tarball 安装得到的是未带三层新代码的旧构建或原版 0.15.0，因此用户感觉"和原版一样"。
 - **已做**：在长期分支 `dev/v0.14.3-longterm` 提升版本号 `0.14.3 → 0.14.3-longterm1`（commit `ae6a650`，已推）；在构建环境重新 `pnpm build`（产物含 `REVERSE_PROMPT_ROUTE`、`continueEditOutcome`、`parentId`），并打出 `dsh-image-gen-0.14.3-longterm1.tgz`（229 文件，含 `lib/index.js`/`lib/client.js` 全量三层代码）。
 - **交付**：tarball 已放到 `/sdcard/Download/DSH-GO/dsh-image-gen-0.14.3-longterm1.tgz`，可用 `pnpm dsh plugin --profile web add <tarball 路径>` 或本地目录安装（需 DSH 支持本地 tarball/目录安装）。
+- **git URL 安装（实测）**：`pnpm install git+https://github.com/ningmeng212/dsh-images.git#dev/v0.14.3-longterm` 后 pnpm 自动跑 `prepare → pnpm run build`，可在干净 clone 复现产出 `lib/index.js`/`lib/client.js`（3.30MB/3.99MB，含 `REVERSE_PROMPT_ROUTE`×2、`continueEditOutcome`×2、`parentId`×71）。**注意**：git URL 安装依赖构建期网络/工具链，若用户环境没有 pnpm/tsc/tsdown，需改用 tarball；DSH 若只支持已构建包则应安装 tarball。
 - **发布到 npm**：需 npm 账号/token（本次未提供）。若要用户 `dsh-image-gen@latest` 安装到新版，需发布新版到 npm 并重建/推 tag。
 
 ## 七、仓库发布状态（2026-12-27）
