@@ -90,6 +90,14 @@
 
 **验收**：老记录无感知（schema 兼容）、血缘查询正确、回填单测绿 + 全量回归绿。
 
+**实施记录（2026-12-26，commit e854160）**
+- `GalleryItem` 新增可选 `parentId` / `parentImageIndex` / `threadId`（IndexedDB schemaless，无需版本升级，老记录 undefined 无损）。
+- `src/client/lineage.ts`：`attachLineage`（按 sourceAttachmentIds 匹配父条目、延续/新建线程）、`lineagePath`、`threadOf`、`isAncestor`、`lineageEdgeLabel`，全部纯函数。
+- `src/client/history-fill.ts`：`fillEditDefaults` / `backfillStudioRequest`（画廊条目参数回填编辑默认值，显式请求字段优先；`exactOptionalPropertyTypes` 逐字段合并）。
+- `persistGalleryRecord` 统一富集血缘（显式字段优先，否则按来源匹配已有条目派生）；`galleryLanding` 透传血缘字段到画布。
+- 新增测试：`lineage.spec.ts`（11 例）、`history-fill.spec.ts`（8 例）、`gallery-media.spec.ts` +4 例 `deriveLineage`（fake IDB 补 cursor）。
+- 回归：129 文件 / 1825 通过 / 4 跳过（上层 127/1808 无回归）。
+
 ---
 
 ### 第三层（PR-3）：客户端体验层 — 继续编辑入口 + 画布增强（独立模块）

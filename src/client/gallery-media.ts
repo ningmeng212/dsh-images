@@ -1,6 +1,7 @@
-import { isGalleryItemTombstoned, saveGalleryItem, isVideo, type GalleryMedia, type GalleryItem } from './gallery-store.js'
+import { getGalleryItems, isGalleryItemTombstoned, saveGalleryItem, isVideo, type GalleryMedia, type GalleryItem } from './gallery-store.js'
 import { VAULT_DELETE_ROUTE, VAULT_REFS_ROUTE, ZIP_ROUTE, vaultUrlFor } from '../shared.js'
 import { fetchAttachmentBlob } from './image-cache.js'
+import { attachLineage, type LineageFields } from './lineage.js'
 
 /** Hover prefetch stops pulling raw originals above this size; drag-out then uses the attachment. */
 const GALLERY_PREFETCH_ORIGINAL_MAX_BYTES = 4 * 1024 * 1024
@@ -69,6 +70,42 @@ export function deleteVaultOriginals(deleteKeys: string[], remainingKeys: string
 export type GalleryRecord = Parameters<typeof saveGalleryItem>[0]
 
 /**
+ * Derive structured lineage for a record about to be persisted.
+ *
+ * Every gallery write funnels through `persistGalleryRecord`, so this is the
+ * single place lineage gets attached: when a record already carries explicit
+ * lineage fields (e.g. written from a layer-3 continue-edit flow) those win;
+ * otherwise the record's own `sourceAttachmentIds` are matched against the
+ * persisted gallery to continue an existing thread or start a new one.
+ *
+ * Exported for tests; callers should not need it directly.
+ */
+export async function deriveLineage(record: GalleryRecord): Promise<LineageFields> {
+  const hasExplicit = record.parentId !== undefined || record.threadId !== undefined
+  if (hasExplicit) {
+    return {
+      ...(record.parentId === undefined ? {} : { parentId: record.parentId }),
+      ...(record.parentImageIndex === undefined ? {} : { parentImageIndex: record.parentImageIndex }),
+      ...(record.threadId === undefined ? {} : { threadId: record.threadId }),
+    }
+  }
+  if ((record.sourceAttachmentIds ?? []).length === 0) return {}
+  let items: GalleryItem[]
+  try {
+    items = await getGalleryItems()
+  } catch {
+    // Lineage is best-effort; a failing read must not block the image write.
+    return {}
+  }
+  const lineage = attachLineage({ id: record.id, sourceAttachmentIds: record.sourceAttachmentIds }, items)
+  return {
+    ...(lineage.parentId === undefined ? {} : { parentId: lineage.parentId }),
+    ...(lineage.parentImageIndex === undefined ? {} : { parentImageIndex: lineage.parentImageIndex }),
+    ...(lineage.threadId === undefined ? {} : { threadId: lineage.threadId }),
+  }
+}
+
+/**
  * Persist a gallery record and, when it carries an original, claim it for
  * this browser profile at once. Every profile that renders
  * the card writes the record; without an immediate claim another profile
@@ -80,14 +117,15 @@ export type GalleryRecord = Parameters<typeof saveGalleryItem>[0]
  * (409) or a transient failure keeps it, and the next mount claims again.
  */
 export async function persistGalleryRecord(record: GalleryRecord): Promise<boolean> {
-  const saved = await saveGalleryItem(record)
+  const enriched = { ...record, ...(await deriveLineage(record)) }
+  const saved = await saveGalleryItem(enriched)
   if (!saved || record.original === undefined || await isGalleryItemTombstoned(record.id)) return saved
   const controller = new AbortController()
   const timeout = setTimeout(() => { controller.abort() }, GALLERY_ORIGINAL_CLAIM_TIMEOUT_MS)
   try {
     await syncVaultRefs([record.original.key], controller.signal)
   } catch (error) {
-    if ((error as { status?: unknown }).status === 410) await saveGalleryItem({ ...record, original: undefined })
+    if ((error as { status?: unknown }).status === 410) await saveGalleryItem({ ...enriched, original: undefined })
   } finally {
     clearTimeout(timeout)
   }
