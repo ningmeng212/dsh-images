@@ -64,6 +64,19 @@
   tests/index.spec.ts / reference-image.spec.ts / gallery-media.spec.ts（回归扩展）
 ```
 
+## 七、上游同步记录
+
+**2026-12-27：上游 main 升至 0.15.0（tag 未打，6 个新提交）**
+
+| 上游提交 | 内容 | 处置 |
+|---|---|---|
+| `e185c39` fix(subscription) | ChatGPT 订阅 edit_image 支持参考图生成 GIF | ✅ **手工 cherry-pick**（`8ecc4e5`，gallery-view import 冲突已解决）。属修复类，且依赖的 GIF 符号基线已具备 |
+| `1fae049` / `57bf923` / `aaa7d9d` / `19233bd` / `f326c36` feat(canvas) | canvas 工作区 sections、Agent 编排、film composer、文本标签、批量生成、0.15.0 版本 bump | ⏸ **不合入**（维护策略第 8 条：新功能按需参考、不自动跟随；避免 canvas 大重构引入技术债） |
+
+cherry-pick 后回归：**130 文件 / 1840 通过 / 4 跳过**，类型检查零错误。
+
+后续动作：上游 v0.15.0 正式发 tag 后，若含安全/协议修复继续按上文流程手工 cherry-pick；canvas 新功能在评估其稳定性后再决定是否按需参考。
+
 ## 六、已知边界与后续可选
 
 - reverse-prompt 当前为「协议就绪、模型通道待接入」：`reversePromptDescriber` 返回 undefined（路由 503 fail-closed）。接入真实 LLM 通道（如选中 chat 渠道）即激活，属预期分阶段。
