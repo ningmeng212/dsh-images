@@ -28,6 +28,18 @@ export interface ReferenceImageStore {
 }
 
 /**
+ * Optional reference-image compression hook. When provided and a resolved
+ * source exceeds `maxBytes`, the hook may return smaller re-encoded bytes; the
+ * result must still honor the caller's media-type expectations (edit_image
+ * sends `data` + `mediaType`, so re-encoding to JPEG/WebP is fine).
+ *
+ * When the hook is absent or returns the original bytes untouched, the existing
+ * "too large" error still fires — compression is strictly additive and never
+ * weakens the byte ceiling.
+ */
+export type ReferenceCompressor = (data: Uint8Array, mediaType: ImageMediaType, maxBytes: number) => Promise<{ data: Uint8Array; mediaType: ImageMediaType }>
+
+/**
  * Resolve and read the image to edit from the current effective conversation.
  *
  * This is the only module allowed to know how DSH sessions expose effective
@@ -60,6 +72,8 @@ export async function resolveReferenceImages(input: {
   sourcePath?: string
   sourcePaths?: readonly string[]
   maxBytes?: number
+  /** Optional compressor for over-limit sources; see ReferenceCompressor. */
+  compress?: ReferenceCompressor
   signal: AbortSignal
 }): Promise<ResolvedReferenceImage[]> {
   const sourceAttachmentIds = mergeSelectors({
@@ -85,6 +99,7 @@ export async function resolveReferenceImages(input: {
       sourcePath,
       ...(input.agent?.session.header?.cwd === undefined ? {} : { workspaceRoot: input.agent.session.header.cwd }),
       ...(input.maxBytes === undefined ? {} : { maxBytes: input.maxBytes }),
+      ...(input.compress === undefined ? {} : { compress: input.compress }),
       signal: input.signal,
     })))
   }
@@ -108,6 +123,19 @@ export async function resolveReferenceImages(input: {
   return Promise.all(refs.map(async ref => {
     const stored = await input.attachments.readImage(ref, input.signal)
     if (input.maxBytes !== undefined && stored.data.byteLength > input.maxBytes) {
+      // Compression is additive: when offered and effective, the smaller copy
+      // proceeds; otherwise the original "too large" contract is preserved.
+      if (input.compress !== undefined) {
+        try {
+          const compressed = await input.compress(stored.data, stored.ref.mediaType, input.maxBytes)
+          if (compressed.data.byteLength <= input.maxBytes && compressed.data.byteLength < stored.data.byteLength) {
+            return { data: compressed.data, mediaType: compressed.mediaType }
+          }
+        } catch (error) {
+          // A failing compressor must not swallow the size error.
+          throw new Error(`edit_image source image compression failed: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
       throw new Error(`edit_image source image is too large (${stored.data.byteLength} bytes; maximum ${input.maxBytes})`)
     }
     return { data: stored.data, mediaType: stored.ref.mediaType }
@@ -148,6 +176,8 @@ async function readWorkspaceReferenceImage(input: {
   sourcePath: string
   workspaceRoot?: string
   maxBytes?: number
+  /** Optional compressor; see ReferenceCompressor. */
+  compress?: ReferenceCompressor
   signal: AbortSignal
 }): Promise<ResolvedReferenceImage> {
   const requested = input.sourcePath.trim()
@@ -179,6 +209,23 @@ async function readWorkspaceReferenceImage(input: {
   const file = await stat(realCandidate)
   if (!file.isFile()) throw new Error('edit_image source_path is not a file: ' + requested)
   if (input.maxBytes !== undefined && file.size > input.maxBytes) {
+    // Compression is additive here too: read the file, compress, and only fail
+    // when the compressed copy is still over the limit.
+    if (input.compress !== undefined) {
+      const raw = await readFile(realCandidate, { signal: input.signal })
+      const rawData = new Uint8Array(raw)
+      const rawMediaType = detectImageMediaType(rawData)
+      if (rawMediaType !== undefined) {
+        try {
+          const compressed = await input.compress(rawData, rawMediaType, input.maxBytes)
+          if (compressed.data.byteLength <= input.maxBytes && compressed.data.byteLength < rawData.byteLength) {
+            return { data: compressed.data, mediaType: compressed.mediaType }
+          }
+        } catch (error) {
+          throw new Error(`edit_image source image compression failed: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+    }
     throw new Error('edit_image source image is too large (' + file.size + ' bytes; maximum ' + input.maxBytes + ')')
   }
 

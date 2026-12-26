@@ -356,4 +356,82 @@ describe('reference image compatibility boundary', () => {
     await expect(resolveReferenceImages({ ...base, sourceAttachmentIds: ['first', 'missing'] }))
       .rejects.toThrow('could not find image attachment missing')
   })
+
+  it('compresses an over-limit attachment source when a compressor is provided', async () => {
+    const ref = imageRef('big', 'image/png')
+    const big = new Uint8Array(1024)
+    const readImage = vi.fn(async (imageRef: ImageAttachmentRef) => ({ ref: imageRef, data: big }))
+    const compress = vi.fn(async (_data: Uint8Array, _mediaType: string, _maxBytes: number) => ({
+      data: new Uint8Array([7, 8, 9]),
+      mediaType: 'image/jpeg' as const,
+    }))
+
+    await expect(resolveReferenceImages({
+      agent: { session: { deriveMessages: () => messages([{ type: 'image', attachment: ref }]) } },
+      attachments: { readImage },
+      maxBytes: 100,
+      compress,
+      signal,
+    })).resolves.toEqual([
+      { data: new Uint8Array([7, 8, 9]), mediaType: 'image/jpeg' },
+    ])
+    expect(compress).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the original "too large" error when compression cannot help', async () => {
+    const ref = imageRef('still-big', 'image/png')
+    const big = new Uint8Array(1024)
+    const compress = vi.fn(async (_data: Uint8Array, _mediaType: string, _maxBytes: number) => ({
+      data: big, // unchanged size: not a real compression
+      mediaType: 'image/png' as const,
+    }))
+
+    await expect(resolveReferenceImages({
+      agent: { session: { deriveMessages: () => messages([{ type: 'image', attachment: ref }]) } },
+      attachments: { readImage: async imageRef => ({ ref: imageRef, data: big }) },
+      maxBytes: 100,
+      compress,
+      signal,
+    })).rejects.toThrow('edit_image source image is too large')
+  })
+
+  it('fails clearly when the compressor itself breaks (never swallows the size error)', async () => {
+    const ref = imageRef('broken-compress', 'image/png')
+    const big = new Uint8Array(1024)
+    const compress = vi.fn(async () => { throw new Error('encoder exploded') })
+
+    await expect(resolveReferenceImages({
+      agent: { session: { deriveMessages: () => messages([{ type: 'image', attachment: ref }]) } },
+      attachments: { readImage: async imageRef => ({ ref: imageRef, data: big }) },
+      maxBytes: 100,
+      compress,
+      signal,
+    })).rejects.toThrow(/compression failed: encoder exploded/)
+  })
+
+  it('compresses an over-limit workspace file when a compressor is provided', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-image-gen-ref-'))
+    const file = join(dir, 'photo.png')
+    // A 2048-byte PNG-looking file: signature + filler, so detectImageMediaType
+    // accepts it and file.size exceeds maxBytes.
+    const bytes = new Uint8Array(2048)
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    await writeFile(file, Buffer.from(bytes))
+    const compress = vi.fn(async (_data: Uint8Array, _mediaType: string, _maxBytes: number) => ({
+      data: new Uint8Array([5, 6]),
+      mediaType: 'image/webp' as const,
+    }))
+
+    await expect(resolveReferenceImages({
+      agent: { session: { deriveMessages: () => messages([]), header: { cwd: dir } } },
+      attachments: { readImage: async imageRef => ({ ref: imageRef, data: new Uint8Array(0) }) },
+      sourcePath: 'photo.png',
+      maxBytes: 100,
+      compress,
+      signal,
+    })).resolves.toEqual([
+      { data: new Uint8Array([5, 6]), mediaType: 'image/webp' },
+    ])
+    expect(compress).toHaveBeenCalledTimes(1)
+  })
 })

@@ -34,11 +34,12 @@ import { type ResolvedReferenceImage, resolveReferenceImages } from './reference
 import { decomposeSeedreamLayers, type LayerResult } from './seedream-layers.js'
 import { editSeedreamImage } from './seedream.js'
 import { generateSubscriptionImage, registerSubscriptionRoutes, subscriptionToolParameters, SubscriptionManager } from './subscription.js'
-import { CANVAS_STATE_ROUTE, DEFAULT_CLOUD_TIMEOUT_MS, GALLERY_ROUTE, IMAGE_GENERATION_NAMESPACE, cloudTimeoutFor, IMAGE_PROVIDERS, IMPORT_ROUTE, INSPIRATION_ROUTE, PREVIEW_ROUTE, STORAGE_STATS_ROUTE, STUDIO_ROUTE, TEST_CONNECTION_ROUTE, THUMB_ROUTE, VAULT_DELETE_ROUTE, VAULT_REFS_ROUTE, VAULT_ROUTE, VIDEO_CREDENTIAL_COPY_ROUTE, VIDEO_ROUTE, VIDEO_STUDIO_ROUTE, ZIP_CANCEL_ROUTE, ZIP_PROGRESS_ROUTE, ZIP_ROUTE, mergeComfyUIPrompt, resolveOpenAICompatChannel, type ImageProvider } from './shared.js'
+import { CANVAS_STATE_ROUTE, DEFAULT_CLOUD_TIMEOUT_MS, GALLERY_ROUTE, IMAGE_GENERATION_NAMESPACE, cloudTimeoutFor, IMAGE_PROVIDERS, IMPORT_ROUTE, INSPIRATION_ROUTE, PREVIEW_ROUTE, REVERSE_PROMPT_ROUTE, STORAGE_STATS_ROUTE, STUDIO_ROUTE, TEST_CONNECTION_ROUTE, THUMB_ROUTE, VAULT_DELETE_ROUTE, VAULT_REFS_ROUTE, VAULT_ROUTE, VIDEO_CREDENTIAL_COPY_ROUTE, VIDEO_ROUTE, VIDEO_STUDIO_ROUTE, ZIP_CANCEL_ROUTE, ZIP_PROGRESS_ROUTE, ZIP_ROUTE, mergeComfyUIPrompt, resolveOpenAICompatChannel, type ImageProvider } from './shared.js'
 import { createInspirationRoute } from './inspiration-route.js'
 import { BUNDLED_INSPIRATION_CATALOG, searchInspirationCases } from './inspiration.js'
 import { channelPollsTask, channelSelectsGif, chatToolSize, generateFromStudio, describeStudio } from './studio.js'
 import { serveStudio } from './studio-route.js'
+import { serveReversePrompt } from './reverse-prompt-route.js'
 import { serveTestConnection } from './test-route.js'
 import { describeSettingsHealth, serveSettingsHealth } from './settings-health.js'
 import { SETTINGS_HEALTH_ROUTE, CUSTOM_CHANNEL_LIVE_TEST_ROUTE, type SettingsHealth } from './shared.js'
@@ -70,6 +71,24 @@ export { CANVAS_STATE_ROUTE } from './shared.js'
 
 export const name = 'dsh-image-gen'
 export const inject = ['tools', 'attachments', 'credentials']
+
+/**
+ * Reverse-prompt describer channel (layered rollout).
+ *
+ * Layer 1 ships the protocol contract and the route; the real model channel is
+ * wired by a later layer once the chat-channel integration lands. Until then
+ * this returns `undefined`, so the route answers 503 (fail-closed) instead of
+ * pretending to describe an image without a model.
+ */
+function reversePromptDescriber(_webCtx: Context): ((input: {
+  imageCount: number
+  mediaTypes: readonly string[]
+  detail: 'brief' | 'standard' | 'detailed'
+  language: 'zh' | 'en'
+  instruction?: string
+}) => Promise<{ text: string }>) | undefined {
+  return undefined
+}
 
 interface GeneratedValue {
   /**
@@ -387,6 +406,14 @@ export function apply(ctx: Context, config: Config = {}): void {
       kind: 'exact', path: GALLERY_ROUTE,
       handler: galleryRoute(),
     }), 'dsh-image-gen: gallery route')
+    // Prompt reverse-engineering (image → text). The describer channel is
+    // wired in the layer-2/layer-3 work; until then the route answers 503 so
+    // the contract stays locked without exposing model credentials.
+    const reversePromptDescribe = reversePromptDescriber(webCtx)
+    webCtx.effect(() => register({
+      kind: 'exact', path: REVERSE_PROMPT_ROUTE,
+      handler: (req, res) => serveReversePrompt(req, res, reversePromptDescribe === undefined ? {} : { describe: reversePromptDescribe }),
+    }), 'dsh-image-gen: reverse prompt route')
     webCtx.effect(() => register({
       kind: 'exact', path: THUMB_ROUTE,
       handler: (req, res) => serveThumb(req, res, {

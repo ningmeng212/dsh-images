@@ -74,6 +74,8 @@ export const VIDEO_STUDIO_ROUTE = pluginRoute('video-studio')
 export const VIDEO_CREDENTIAL_COPY_ROUTE = pluginRoute('video-credential-copy')
 /** Browser route used to mirror image gallery metadata in the DSH process. */
 export const GALLERY_ROUTE = pluginRoute('gallery')
+/** Same-origin route for prompt reverse-engineering (image → text prompt). */
+export const REVERSE_PROMPT_ROUTE = pluginRoute('reverse-prompt')
 
 export const VIDEO_RATIOS = ['16:9', '9:16', '1:1'] as const
 
