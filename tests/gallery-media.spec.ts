@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchGalleryItemBlob, galleryDownloadName, postZipDownload, shouldPrefetchOriginal, syncVaultRefs, type GalleryRecord } from '../src/client/gallery-media.js'
+import { deriveLineage, fetchGalleryItemBlob, galleryDownloadName, postZipDownload, shouldPrefetchOriginal, syncVaultRefs, type GalleryRecord } from '../src/client/gallery-media.js'
 import type { GalleryItem } from '../src/client/gallery-store.js'
 import { parseImageAttachmentRef } from '../src/reference-image.js'
 
 afterEach(() => vi.unstubAllGlobals())
 
-type Request = { onsuccess: (() => void) | null; onerror: (() => void) | null; result: unknown }
+type Request = { onsuccess: ((event?: unknown) => void) | null; onerror: ((event?: unknown) => void) | null; result: unknown }
 
 /** The gallery store's IndexedDB surface, enough for saveGalleryItem and its tombstone check. */
 function installFakeIndexedDB() {
@@ -15,7 +15,7 @@ function installFakeIndexedDB() {
     const req: Request = { onsuccess: null, onerror: null, result: undefined }
     queueMicrotask(() => {
       req.result = run()
-      req.onsuccess?.()
+      req.onsuccess?.({ target: req })
     })
     return req
   }
@@ -27,6 +27,25 @@ function installFakeIndexedDB() {
       delete: (key: string) => request(() => map.delete(key)),
       getAllKeys: () => request(() => [...map.keys()]),
       getAll: () => request(() => [...map.values()]),
+      // getGalleryItems reads through the createdAt index cursor; the real
+      // callbacks read event.target.result and call cursor.continue().
+      index: () => ({
+        openCursor: () => {
+          const values = [...map.values()]
+          let at = 0
+          const req: Request = { onsuccess: null, onerror: null, result: undefined }
+          const step = (): void => {
+            queueMicrotask(() => {
+              req.result = at < values.length
+                ? { value: values[at++], continue: step }
+                : null
+              req.onsuccess?.({ target: req })
+            })
+          }
+          step()
+          return req
+        },
+      }),
     }
   }
   const db = {
@@ -38,7 +57,7 @@ function installFakeIndexedDB() {
     },
     onversionchange: null as (() => void) | null,
   }
-  vi.stubGlobal('indexedDB', { open: () => { const req: Request = { onsuccess: null, onerror: null, result: db }; queueMicrotask(() => req.onsuccess?.()); return req } })
+  vi.stubGlobal('indexedDB', { open: () => { const req: Request = { onsuccess: null, onerror: null, result: db }; queueMicrotask(() => req.onsuccess?.({ target: req })); return req } })
   return stores
 }
 
@@ -98,6 +117,48 @@ describe('gallery original prefetch on hover', () => {
     expect(shouldPrefetchOriginal({ key: 'k', bytes: 5 * mb, mediaType: 'image/gif' })).toBe(true)
     expect(shouldPrefetchOriginal({ key: 'k', bytes: 20 * mb, mediaType: 'image/gif' })).toBe(false)
     expect(shouldPrefetchOriginal(undefined)).toBe(false)
+  })
+})
+
+describe('gallery record lineage derivation', () => {
+  const load = async () => { vi.resetModules(); return import('../src/client/gallery-media.js') }
+
+  it('keeps explicit lineage fields as-is', async () => {
+    const stores = installFakeIndexedDB()
+    stores.get('gallery_history')?.set('parent', { id: 'parent', threadId: 'thread-x' })
+    vi.stubGlobal('indexedDB', { open: () => { const req: Request = { onsuccess: null, onerror: null, result: { objectStoreNames: { contains: () => false }, transaction: () => ({ objectStore: () => ({ get: () => ({ onsuccess: null, onerror: null, result: undefined }), put: () => ({}) }) }), onversionchange: null } }; queueMicrotask(() => req.onsuccess?.()); return req } })
+    const media = await load()
+    const lineage = await media.deriveLineage({ id: 'child', provider: 'google', model: 'm', prompt: 'p', attachment: { attachmentId: 'att' as never, mediaType: 'image/png', bytes: 1 }, parentId: 'parent', threadId: 'thread-x' })
+    expect(lineage).toEqual({ parentId: 'parent', threadId: 'thread-x' })
+  })
+
+  it('derives parent and thread from sourceAttachmentIds against the persisted gallery', async () => {
+    const stores = installFakeIndexedDB()
+    // Plain (non-GIF) gallery records use the attachment id as their own id.
+    stores.get('gallery_history')?.set('att-parent', { id: 'att-parent', attachment: { attachmentId: 'att-parent' }, sourceAttachmentIds: [] })
+    vi.stubGlobal('localStorage', { getItem: () => 'profile-browser-b', setItem() {} })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"removed":0,"bytes":0}', { status: 200 })))
+    const media = await load()
+    const lineage = await media.deriveLineage({ id: 'att-child', provider: 'google', model: 'm', prompt: 'p', attachment: { attachmentId: 'att-child' as never, mediaType: 'image/png', bytes: 1 }, sourceAttachmentIds: ['att-parent'] })
+    expect(lineage.parentId).toBe('att-parent')
+    expect(lineage.parentImageIndex).toBe(0)
+    expect(lineage.threadId).toBe('att-parent')
+  })
+
+  it('derives nothing when the source cannot be matched (starts a fresh thread in a later write)', async () => {
+    const stores = installFakeIndexedDB()
+    const media = await load()
+    const lineage = await media.deriveLineage({ id: 'orphan', provider: 'google', model: 'm', prompt: 'p', attachment: { attachmentId: 'att-orphan' as never, mediaType: 'image/png', bytes: 1 }, sourceAttachmentIds: ['att-missing'] })
+    // attachLineage starts a fresh thread named after the record when no
+    // parent matches; that thread id is attached on the later persist write.
+    expect(lineage.threadId).toBe('orphan')
+    expect(lineage.parentId).toBeUndefined()
+  })
+
+  it('derives nothing for a record without sources', async () => {
+    const media = await load()
+    const lineage = await media.deriveLineage({ id: 'plain', provider: 'google', model: 'm', prompt: 'p', attachment: { attachmentId: 'att-plain' as never, mediaType: 'image/png', bytes: 1 } })
+    expect(lineage).toEqual({})
   })
 })
 

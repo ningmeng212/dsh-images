@@ -50,6 +50,16 @@ export interface GalleryItem {
   sessionId?: string | undefined
   /** Attachment ids of the source images this image was edited from; used by the canvas to rebuild edit chains. Optional so records written by older versions stay readable. */
   sourceAttachmentIds?: string[] | undefined
+  /**
+   * Structured lineage: the gallery item this image was edited from, the
+   * index of that source within a multi-source edit, and the thread id shared
+   * by every generation in one derivation chain. All optional; records written
+   * by older versions simply carry none, and the schemaless store never bumps
+   * a version for them.
+   */
+  parentId?: string | undefined
+  parentImageIndex?: number | undefined
+  threadId?: string | undefined
   /** Raw pre-normalization bytes: an import the attachment layer changed, or a generated GIF it normalized to a still. */
   original?: { key: string; bytes: number; mediaType: ImageMediaType } | undefined
 }

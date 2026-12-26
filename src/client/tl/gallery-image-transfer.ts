@@ -14,6 +14,9 @@ export function galleryLanding(item: GalleryItem): TlLandingItem {
     provider: item.provider,
     model: item.model,
     ...(item.sourceAttachmentIds === undefined ? {} : { sourceAttachmentIds: item.sourceAttachmentIds }),
+    ...(item.parentId === undefined ? {} : { parentId: item.parentId }),
+    ...(item.parentImageIndex === undefined ? {} : { parentImageIndex: item.parentImageIndex }),
+    ...(item.threadId === undefined ? {} : { threadId: item.threadId }),
   }
 }
 

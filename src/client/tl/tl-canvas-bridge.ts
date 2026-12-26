@@ -26,6 +26,10 @@ export interface TlLandingItem {
   model?: string
   /** Optional source attachment ids used to rebuild derivation lineage edges on canvas. */
   sourceAttachmentIds?: readonly string[]
+  /** Structured lineage (parent/thread) carried to the canvas; optional. */
+  parentId?: string
+  parentImageIndex?: number
+  threadId?: string
 }
 
 type TlLandingConsumer = (items: readonly TlLandingItem[]) => Promise<boolean>
