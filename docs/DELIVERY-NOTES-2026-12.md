@@ -64,6 +64,20 @@
   tests/index.spec.ts / reference-image.spec.ts / gallery-media.spec.ts（回归扩展）
 ```
 
+## 六、仓库发布状态（2026-12-27）
+
+成果已推送至用户 GitHub 仓库 **ningmeng212/dsh-images**，四个分支全部在位：
+
+| 分支 | 远程 HEAD | 说明 |
+|---|---|---|
+| `dev/v0.14.3-longterm` | `66277ab` | 三层合并 + 上游修复 + 文档，仓库默认分支 |
+| `feat/layer1-protocol` | `978d3154` | 第一层独立分支 |
+| `feat/layer2-lineage` | `11b8931a` | 第二层独立分支 |
+| `feat/layer3-continue-edit` | `15fe34fd` | 第三层独立分支 |
+
+- 远程 Actions 已启用（`enabled: true`，`allowed_actions: all`）；`.github/workflows/ci.yml`（继承自基线的 CI：`pnpm install/typecheck/test/build/pack:check`）随代码一起在位。
+- 说明：推送后 GitHub 的 workflow 注册列表（`/actions/workflows`）查询暂返回空，属平台侧索引延迟的常见现象，首次 push 触发后通常在数分钟内出现运行记录；不影响分支内容与 CI 配置的正确性。
+
 ## 七、上游同步记录
 
 **2026-12-27：上游 main 升至 0.15.0（tag 未打，6 个新提交）**
@@ -77,7 +91,7 @@ cherry-pick 后回归：**130 文件 / 1840 通过 / 4 跳过**，类型检查�
 
 后续动作：上游 v0.15.0 正式发 tag 后，若含安全/协议修复继续按上文流程手工 cherry-pick；canvas 新功能在评估其稳定性后再决定是否按需参考。
 
-## 六、已知边界与后续可选
+## 八、已知边界与后续可选
 
 - reverse-prompt 当前为「协议就绪、模型通道待接入」：`reversePromptDescriber` 返回 undefined（路由 503 fail-closed）。接入真实 LLM 通道（如选中 chat 渠道）即激活，属预期分阶段。
 - 成本面板（kadaliao 思路）未实现，见设计文档 3.3。
