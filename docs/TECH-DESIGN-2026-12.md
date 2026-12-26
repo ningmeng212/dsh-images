@@ -58,6 +58,15 @@
 
 **验收**：基线 1772 测试全绿 + 新模块单测 + 压缩/反推演示例。
 
+**实施记录（2026-12-26，commit 24e755c）**
+- `src/reverse-prompt.ts`：纯逻辑契约（detail/language/instruction、trim/去围栏、fail-closed），`parseReversePromptRequest` 支持 base64/Uint8Array。
+- `src/reverse-prompt-route.ts`：同源 POST 路由，sameOrigin/方法/JSON 校验；无描述器时 503（fail-closed）；单次请求参考图字节上限 8MB。
+- `src/reference-compress.ts`：`compressReferenceBytes` 纯函数，浏览器端 createImageBitmap+canvas 下采样重编码 JPEG；无 env / 解码失败 / 编码失败一律回退原样（不弱化原上限契约）。
+- `src/reference-image.ts`：`resolveReferenceImages` 与 workspace 读取路径新增可选 `compress` 钩子，超限→压缩→仍超限才抛错；压缩失败不吞原始错误。
+- 路由注册 `REVERSE_PROMPT_ROUTE`；`tests/index.spec.ts` 路由计数 26→27。
+- 新增测试：`reverse-prompt.spec.ts`（14 例）、`reverse-prompt-route.spec.ts`（7 例）、`reference-compress.spec.ts`（10 例）、`reference-image.spec.ts`（+4 例压缩接入）。
+- 回归：127 文件 / 1808 通过 / 4 跳过（基线 124/1772 无回归），构建通过。
+
 ---
 
 ### 第二层（PR-2）：历史与数据模型层 — 血缘字段向后兼容扩展
